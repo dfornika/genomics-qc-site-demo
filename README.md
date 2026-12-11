@@ -48,3 +48,23 @@ A calva evaluation results output window should appear:
 ...and there should be messages printed to the terminal showing that the site has been compiled and served at http://localhost:9500
 
 ![vscode-calva-terminal](doc/images/vscode-calva-terminal.png)
+
+## Tests
+
+Run the test suite with:
+
+```
+npm test
+```
+
+The tests also run on GitHub Actions for every push and pull request (`.github/workflows/tests.yml`).
+
+## API Docs
+
+API documentation is generated from the source docstrings with [Codox](https://github.com/weavejester/codox):
+
+```
+clojure -X:codox
+```
+
+The docs are written to `resources/public/docs` (not committed), so while the dev server is running they're served at http://localhost:9500/docs/index.html, and the "Docs" link in the site header points there. The deploy workflow builds them and publishes them to GitHub Pages alongside the site, at `/docs/`.

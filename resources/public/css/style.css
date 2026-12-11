@@ -53,6 +53,11 @@ html, body, #app {
   color: grey;
 }
 
+.app-docs-link {
+  color: var(--brand-color);
+  font-size: 14px;
+}
+
 .app-body {
   flex: 1 1 auto;
   /* Without this a flex child won't shrink below its content's height,
