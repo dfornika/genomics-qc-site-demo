@@ -9,6 +9,6 @@
                 :asset-path "/js"
                 :modules {:main
                           {:init-fn genomics-qc.core/init}}
-                :devtools {:devtools-url "DEVTOOLS_URL_PLACEHOLDER"}
+                :devtools {:devtools-url "http://localhost:9630"}
                 :build-hooks [(shadow.cljs.build-report/hook {:output-to "build-reports/report.html"})]
                 :release {:compiler-options {:optimizations :simple}}}}}
