@@ -127,9 +127,10 @@
 ;; Layout
 ;;
 ;; The page is a flex column (.app in style.css): the header and any error
-;; banner take the height they need and .app-body fills the rest, with the
-;; runs table and library QC table side by side. Each table has its own
-;; error boundary, so a rendering bug in one leaves the other working.
+;; banner take the height they need and .app-body fills the rest. Inside the
+;; body, resizable panels put the runs and library QC tables side by side,
+;; with a handle between them to drag. Each table has its own error
+;; boundary, so a rendering bug in one leaves the other working.
 
 (defn app
   "Root component."
@@ -140,18 +141,25 @@
      [c/error-banner {:errors (requests/errors db-state)
                       :on-dismiss dismiss-error!}]
      [:div.app-body
-      [:div.runs-panel
-       [c/error-boundary
-        [c/sequencing-runs-table {:row-data (:sequencing-runs db-state)
-                                  :loading? (requests/loading? db-state {:kind :sequencing-runs})
-                                  :no-rows-message (runs-no-rows-message db-state)
-                                  :on-first-data-rendered restore-run-selection
-                                  :on-selection-changed sequencing-run-selected}]]]
-      [:div.qc-panel
-       [c/error-boundary
-        [c/library-sequence-qc-table {:row-data (library-qc-row-data db-state)
-                                      :loading? (qc-loading? db-state :library-qc)
-                                      :no-rows-message (qc-no-rows-message db-state "library QC")}]]]]]))
+      [c/panel-group {:orientation "horizontal" :style {:height "100%"}}
+       [c/panel {:id "runs"
+                 ;; Wide enough for a full 8-digit-date run ID; keeps its
+                 ;; width when the window is resized.
+                 :defaultSize "400px"
+                 :minSize "200px"
+                 :groupResizeBehavior "preserve-pixel-size"}
+        [c/error-boundary
+         [c/sequencing-runs-table {:row-data (:sequencing-runs db-state)
+                                   :loading? (requests/loading? db-state {:kind :sequencing-runs})
+                                   :no-rows-message (runs-no-rows-message db-state)
+                                   :on-first-data-rendered restore-run-selection
+                                   :on-selection-changed sequencing-run-selected}]]]
+       [c/resize-handle]
+       [c/panel {:id "library-qc" :minSize "30"}
+        [c/error-boundary
+         [c/library-sequence-qc-table {:row-data (library-qc-row-data db-state)
+                                       :loading? (qc-loading? db-state :library-qc)
+                                       :no-rows-message (qc-no-rows-message db-state "library QC")}]]]]]]))
 
 ;;
 

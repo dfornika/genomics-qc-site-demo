@@ -17,9 +17,10 @@
     "shadow-cljs": "^3.4.11"
   },
   "dependencies": {
+    "ag-grid-community": "^35.0.1",
+    "ag-grid-react": "^35.0.1",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
-    "ag-grid-community": "^35.0.1",
-    "ag-grid-react": "^35.0.1"
+    "react-resizable-panels": "^4.27.2"
   }
 }

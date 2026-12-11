@@ -6,6 +6,9 @@
 
 :root {
   --app-gap: 4px;
+  --resize-handle-size: 6px;
+  --resize-handle-color: #e2e2e2;
+  --resize-handle-active-color: #004a87;
   --brand-color: #004a87;
 }
 
@@ -50,25 +53,36 @@ html, body, #app {
   color: grey;
 }
 
-/* Body: runs table on the left, library QC filling the rest. */
 .app-body {
   flex: 1 1 auto;
   /* Without this a flex child won't shrink below its content's height,
      so the tables would push the page taller than the window. */
   min-height: 0;
-  display: flex;
-  gap: var(--app-gap);
 }
 
-/* Wide enough for a full 8-digit-date (i100) run ID. */
-.runs-panel {
-  flex: 0 0 400px;
-  min-width: 0;
+/* react-resizable-panels puts an inline `flex: 0 0 auto` on the handle, which
+   beats any flex-basis set here, so size it with width/height instead.
+   A "vertical" separator is a vertical bar between side-by-side panels. */
+.resize-handle[aria-orientation="vertical"] {
+  width: var(--resize-handle-size);
 }
 
-.qc-panel {
-  flex: 1 1 auto;
-  min-width: 0;
+.resize-handle[aria-orientation="horizontal"] {
+  height: var(--resize-handle-size);
+}
+
+.resize-handle {
+  background-color: var(--resize-handle-color);
+  border-radius: 2px;
+  transition: background-color 0.15s;
+}
+
+.resize-handle:hover,
+.resize-handle:active,
+.resize-handle:focus-visible,
+.resize-handle[data-separator="active"] {
+  background-color: var(--resize-handle-active-color);
+  outline: none;
 }
 
 /* Errors */
