@@ -1,197 +1,157 @@
 (ns genomics-qc.core
-  (:require-macros [cljs.core.async.macros :refer [go]])
   (:require [reagent.core :as r]
             [reagent.dom.client :as rdomc]
-            [ag-grid-community :refer [ModuleRegistry AllCommunityModule]]
-            [ag-grid-react :refer [AgGridReact]]
-            [cljs-http.client :as http]
-            [cljs.core.async :refer [<!]]))
+            [ag-grid-community :as ag-grid-community]
+            [genomics-qc.components :as c]
+            [genomics-qc.requests :as requests]))
 
+;; The main application state is stored in this atom, named `db` by
+;; convention. As updates are made to it, the UI re-renders to reflect
+;; the new state.
 (defonce db (r/atom {}))
 
 (def app-version "v0.1.0")
 
-(defn get-selected-rows
-  "Given an event e, return the data from the selected rows."
-  [e]
-  (let [selected-nodes (-> e
-                           .-api
-                           .getSelectedNodes)
-        get-node-data #(js->clj (.-data %) :keywordize-keys true)]
-    (map get-node-data selected-nodes)))
+;; Data loading
+;;
+;; Every load goes through `requests/fetch-json!`, which records progress
+;; and failures under :requests in the db (see genomics-qc.requests).
 
+(defn records?
+  "True if `x` is a sequence of maps, the shape of every QC data file."
+  [x]
+  (and (sequential? x) (every? map? x)))
+
+(defn sequencing-runs?
+  [x]
+  (and (records? x) (every? :sequencing_run_id x)))
+
+(def sequencing-runs-url "data/sequencing-runs.json")
 
 (defn load-sequencing-runs
-  "Pull list of sequencing runs from the server and add it to the db."
+  "Load the list of sequencing runs and store it in the app db."
   []
-  (go
-    (let [response (<! (http/get "data/sequencing-runs.json" {:with-credentials? false}))]
-      (swap! db assoc-in [:sequencing-runs] (:body response)))))
-
+  (requests/fetch-json! db sequencing-runs-url
+                        {:label "Sequencing runs"
+                         :valid? sequencing-runs?
+                         :tags {:kind :sequencing-runs}
+                         :on-success #(swap! db assoc :sequencing-runs %)}))
 
 (defn load-library-qc
-  "Given a run-id, pull the library QC data for that run from the server.
-   If the status code on the response is 200 (OK) then add it to the db."
+  "Load library sequence QC data for a run and store it in the app db."
   [run-id]
-  (go
-    (let [response (<! (http/get (str "data/library-qc/" run-id "-library-qc.json") {:with-credentials? false}))]
-      (when (= 200 (:status response))
-        (swap! db assoc-in [:library-qc run-id] (:body response))))))
+  (requests/fetch-json! db (str "data/library-qc/" run-id "-library-qc.json")
+                        {:label (str "Library QC for " run-id)
+                         :valid? records?
+                         :tags {:kind :library-qc :run-id run-id}
+                         :on-success #(swap! db assoc-in [:library-qc run-id] %)}))
 
+;; Event handlers
+
+(defn get-selected-rows
+  "Get selected rows from event object. e is the event object, with type: selectionChanged."
+  [^js e]
+  (map (fn [^js node] (js->clj (.-data node) :keywordize-keys true))
+       (.getSelectedNodes (.-api e))))
 
 (defn sequencing-run-selected
-  "Given an event e, get the ID of the selected run. Use that ID
-   to pull the library-qc data from the server, and update the 
-   :selected-sequencing-run-id in the db"
+  "Run selected event handler. e is the event object, with type:
+  selectionChanged. Loads QC data for the selected run unless it's
+  already loaded."
   [e]
-  (when (not= "rowDataChanged" (.-source e))
-    (let [selected-rows (get-selected-rows e)
-          selected-row (first selected-rows)
-          currently-selected-run-id (:sequencing_run_id selected-row)]
-      (load-library-qc currently-selected-run-id)
-      (swap! db assoc-in [:selected-sequencing-run-id] currently-selected-run-id))))
+  (let [run-id (:sequencing_run_id (first (get-selected-rows e)))]
+    (when (and run-id (not (get-in @db [:library-qc run-id])))
+      (load-library-qc run-id))
+    (swap! db assoc :selected-sequencing-run-id run-id)))
 
+(defn restore-run-selection
+  "Select the run recorded in the db once the runs grid has rows. The grid
+  forgets its selection when it remounts (in development, Reagent remounts
+  the whole app on every hot reload), and this keeps the checkbox in step
+  with the QC table."
+  [^js e]
+  (when-let [run-id (:selected-sequencing-run-id @db)]
+    (some-> (.getRowNode (.-api e) run-id) (.setSelected true))))
 
-(defn header
-  "Header component."
-  []
-  [:header {:style {:display "grid"
-                    :grid-template-columns "repeat(2, 1fr)"
-                    :align-items "center"
-                    :height "48px"}}
-   [:div {:style {:display "grid"
-                  :grid-template-columns "repeat(2, 1fr)"
-                  :align-items "center"}}
-    [:h1 {:style {:font-family "Arial" :color "#004a87" :margin "0px"}} "Genomics QC"] [:p {:style {:font-family "Arial" :color "grey" :justify-self "start"}} app-version]]
-   [:div {:style {:display "grid" :align-self "center" :justify-self "end"}}
-    [:img {:src "images/logo.svg" :height "48px"}]]])
+;; Row data for tables
 
-;; AG-Grid Components
-(def ag-grid-react (r/adapt-react-class AgGridReact))
+(defn bases-to-megabases
+  "Convert a count of bases to megabases, rounded to 3 decimal places.
+  Missing values stay missing rather than becoming 0."
+  [n]
+  (when (number? n)
+    (/ (js/Math.round (/ n 1000)) 1000)))
 
-(def sequencing-runs-table-column-defs 
-  [{:field "sequencing_run_id"
-    :headerName "Sequencing Run ID"
-    :minWidth 200
-    :resizable true
-    :filter "agTextColumnFilter"
-    :sortable true
-    :sort "desc"
-    :floatingFilter true}])
+(defn round-to
+  "Round `n` to `places` decimal places. Non-numbers become nil."
+  [places n]
+  (when (number? n)
+    (let [m (js/Math.pow 10 places)]
+      (/ (js/Math.round (* n m)) m))))
 
-(defn sequencing-runs-table
-  "Sequencing runs table component."
-  []
-  (let [sequencing-runs (:sequencing-runs @db)
-        column-defs sequencing-runs-table-column-defs
-        row-data sequencing-runs]
-    [:div {:class "ag-theme-balham"
-           :style {}}
-     [ag-grid-react
-      {:columnDefs column-defs
-       :rowData row-data
-       :getRowId (fn [params]
-                   (let [^js data (.-data params)]
-                     (.-sequencing_run_id data)))
-       :theme "legacy"
-       :pagination false
-       :rowSelection {:mode "singleRow"
-                      :checkboxes true}
-       :enableCellTextSelection true
-       :onFirstDataRendered #(-> % .-api .sizeColumnsToFit)
-       :onSelectionChanged sequencing-run-selected
-        }]]))
+(defn library-qc-row-data
+  "Library QC rows for the selected run, with values rounded for display.
+  Values stay numbers (not strings), so columns sort and filter correctly."
+  [db-state]
+  (let [run-id (:selected-sequencing-run-id db-state)]
+    (for [row (get-in db-state [:library-qc run-id])]
+      (-> row
+          (update :inferred_species_genome_size_mb #(round-to 3 %))
+          (update :total_bases bases-to-megabases)
+          (update :percent_bases_above_q30 #(round-to 2 %))
+          (update :estimated_depth #(round-to 2 %))))))
 
-(def library-sequence-qc-column-defs
-  [{:field "library_id" 
-    :headerName "Library ID" 
-    :filter "agTextColumnFilter" 
-    :pinned "left"}
-   
-   {:field "project_id" 
-    :headerName "Project ID" 
-    :filter "agTextColumnFilter"}
-   
-   {:field "inferred_species_name" 
-    :headerName "Inferred Species" 
-    :filter "agTextColumnFilter"}
-   
-   {:field "inferred_species_genome_size_mb"
-    :headerName "Genome Size (Mb)"
-    :maxWidth 140 
-    :filter "agNumberColumnFilter" 
-    :type "numericColumn"}
-   
-   {:field "total_bases" 
-    :headerName "Total Bases (Mb)" 
-    :maxWidth 140
-    :filter "agNumberColumnFilter" 
-    :type "numericColumn"}
-   
-   {:field "percent_bases_above_q30"
-   :headerName "Bases Above Q30 (%)"  
-    :maxWidth 160 
-    :filter "agNumberColumnFilter" 
-    :type "numericColumn"}
-   
-   {:field "estimated_depth" 
-    :headerName "Est. Depth Coverage" 
-    :maxWidth 172 
-    :filter "agNumberColumnFilter" 
-    :type "numericColumn" }])
+;; Loading and empty states
 
-(defn library-sequence-qc-table
-  "Library sequence QC table component."
-  []
-  (let [selected-sequencing-run-id (:selected-sequencing-run-id @db)
-        selected-sequencing-run-library-qc (get-in @db [:library-qc selected-sequencing-run-id])
-        row-data (->> selected-sequencing-run-library-qc
-                      (map (fn [x] (update x :inferred_species_genome_size_mb #(when % (.toFixed % 3)))))
-                      (map (fn [x] (update x :total_bases #(when % (.toFixed (/ % 1000000) 3)))))
-                      (map (fn [x] (update x :percent_bases_above_q30 #(when % (.toFixed % 2))))))]
-    [:div {:class "ag-theme-balham"
-           :style {}}
-     [ag-grid-react
-      {:defaultColDef {:sortable  true
-                       :resizable true
-                       :floatingFilter true
-                       :minWidth  80
-                       :maxWidth 200}
-       :columnDefs library-sequence-qc-column-defs
-       :rowData row-data
-       :getRowId (fn [params]
-                   (let [^js data (.-data params)]
-                     (.-library_id data)))
-       :pagination false
-       :theme      "legacy"
-       :enableCellTextSelection true
-       :onFirstDataRendered #(-> % .-api .sizeColumnsToFit)
-       :onSelectionChanged #()}
-      ]]))
+(defn runs-no-rows-message [db-state]
+  (if (= :error (get-in db-state [:requests sequencing-runs-url :status]))
+    "Sequencing runs couldn't be loaded (see the message above)"
+    "No sequencing runs"))
+
+(defn qc-no-rows-message
+  "What to show in an empty QC table. `what` names the data, e.g. \"library QC\"."
+  [db-state what]
+  (if (nil? (:selected-sequencing-run-id db-state))
+    "Select a run to see QC results"
+    (str "No " what " for the selected run")))
+
+(defn qc-loading?
+  "True while a `kind` (e.g. :library-qc) request for the selected run is
+  still in flight."
+  [db-state kind]
+  (requests/loading? db-state {:kind kind :run-id (:selected-sequencing-run-id db-state)}))
+
+(defn dismiss-error! [url]
+  (swap! db requests/dismiss url))
+
+;; Layout
+;;
+;; The page is a flex column (.app in style.css): the header and any error
+;; banner take the height they need and .app-body fills the rest, with the
+;; runs table and library QC table side by side. Each table has its own
+;; error boundary, so a rendering bug in one leaves the other working.
 
 (defn app
-  "Complete app component. Consists of a header and two tables."
+  "Root component."
   []
-  [:div {:style {:display "grid"
-                 :grid-template-columns "1fr"
-                 :grid-gap "4px 4px"
-                 :height "100%"}}
-   [header]
-   [:div {:style {:display "grid"
-                  :grid-template-columns "1fr 4fr"
-                  :grid-template-rows "1fr"
-                  :gap "4px"
-                  :height "800px"}}
-    [:div {:style {:display "grid"
-                   :grid-column "1"
-                   :grid-row "1"}}
-     [sequencing-runs-table]]
-    [:div {:style {:display "grid"
-                   :grid-column "2"
-                   :grid-row "1"
-                   :gap "4px"}}
-     [library-sequence-qc-table]]]])
-
+  (let [db-state @db]
+    [:div.app
+     [c/header app-version]
+     [c/error-banner {:errors (requests/errors db-state)
+                      :on-dismiss dismiss-error!}]
+     [:div.app-body
+      [:div.runs-panel
+       [c/error-boundary
+        [c/sequencing-runs-table {:row-data (:sequencing-runs db-state)
+                                  :loading? (requests/loading? db-state {:kind :sequencing-runs})
+                                  :no-rows-message (runs-no-rows-message db-state)
+                                  :on-first-data-rendered restore-run-selection
+                                  :on-selection-changed sequencing-run-selected}]]]
+      [:div.qc-panel
+       [c/error-boundary
+        [c/library-sequence-qc-table {:row-data (library-qc-row-data db-state)
+                                      :loading? (qc-loading? db-state :library-qc)
+                                      :no-rows-message (qc-no-rows-message db-state "library QC")}]]]]]))
 
 ;;
 
@@ -214,6 +174,6 @@
 (defn ^:export init
   "Exported entry point called by shadow-cljs on page load."
   []
-  (.registerModules ModuleRegistry #js [AllCommunityModule])
+  (.registerModules ag-grid-community/ModuleRegistry #js [ag-grid-community/AllCommunityModule])
   (load-sequencing-runs)
   (render))

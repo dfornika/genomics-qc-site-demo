@@ -1,0 +1,155 @@
+/* Layout is all flexbox. The two properties worth knowing:
+     display: flex;            lay children out in a row...
+     flex-direction: column;   ...or in a column instead.
+   Then on each child, `flex: 0 0 auto` means "take the size of your content"
+   and `flex: 1 1 auto` means "grow to fill whatever space is left". */
+
+:root {
+  --app-gap: 4px;
+  --brand-color: #004a87;
+}
+
+/* The app fills the viewport without scrolling. */
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Page: header on top, body filling the rest. */
+.app {
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--app-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-gap);
+}
+
+/* Header: title block pushed left, logo pushed right. */
+.app-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: Arial, sans-serif;
+}
+
+.app-title {
+  display: flex;
+  align-items: baseline;
+  gap: 1em;
+}
+
+.app-title h1 {
+  margin: 0;
+  color: var(--brand-color);
+}
+
+.app-version {
+  color: grey;
+}
+
+/* Body: runs table on the left, library QC filling the rest. */
+.app-body {
+  flex: 1 1 auto;
+  /* Without this a flex child won't shrink below its content's height,
+     so the tables would push the page taller than the window. */
+  min-height: 0;
+  display: flex;
+  gap: var(--app-gap);
+}
+
+/* Wide enough for a full 8-digit-date (i100) run ID. */
+.runs-panel {
+  flex: 0 0 400px;
+  min-width: 0;
+}
+
+.qc-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Errors */
+
+.error-banner {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+}
+
+.error-banner-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 4px 8px;
+  background-color: #fdecea;
+  border: 1px solid #e6675e;
+  border-radius: 3px;
+  color: #611a15;
+}
+
+.error-banner-actions {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.panel-error {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 1em;
+  border: 1px solid #e6675e;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+}
+
+.panel-error-detail {
+  color: grey;
+  font-family: monospace;
+}
+
+/* ID cells (see id-cell-renderer) */
+
+.id-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 0 1 auto: as wide as the ID (shrinking with an ellipsis if needed) rather
+   than filling the cell, so the copy button sits right after the ID instead
+   of at the far edge, where Firefox's overlay scrollbar can cover it. */
+.id-cell-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.copy-button {
+  flex: 0 0 auto;
+  visibility: hidden;
+  padding: 0 4px;
+  line-height: 16px;
+  font-size: 13px;
+  color: var(--brand-color);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.ag-row-hover .copy-button,
+.copy-button:focus-visible {
+  visibility: visible;
+}
+
+.copy-button:hover {
+  border-color: var(--brand-color);
+}
